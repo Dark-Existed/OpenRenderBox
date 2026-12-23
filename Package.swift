@@ -319,7 +319,7 @@ if useLocalDeps {
     package.dependencies += dependencies
 } else {
     var dependencies: [Package.Dependency] = [
-        .package(url: "https://github.com/OpenSwiftUIProject/OpenCoreGraphics", branch: "main"),
+        .package(url: "https://github.com/Dark-Existed/OpenCoreGraphics.git", branch: "feat/cgpath-boolean-operations"),
     ]
     if renderBoxCondtion {
         dependencies.append(.package(url: "https://github.com/OpenSwiftUIProject/DarwinPrivateFrameworks.git", branch: "main"))

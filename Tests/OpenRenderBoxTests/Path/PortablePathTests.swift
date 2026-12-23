@@ -9,7 +9,7 @@ import Testing
 
 @Suite
 struct PortablePathTests {
-    private func withStorage<Result>(capacity: Int = 96, source: ORBPath.Storage? = nil, _ body: (ORBPath.Storage) -> Result) -> Result {
+    private func withStorage<Result>(capacity: Int = 96, source: ORBPath.Storage? = nil, _ body: (ORBPath.Storage) throws -> Result) rethrows -> Result {
         let bytes = UnsafeMutableRawPointer.allocate(byteCount: capacity, alignment: 16)
         let storage = ORBPath.Storage(OpaquePointer(bytes))
         storage.initialize(capacity: capacity, source: source)
@@ -17,7 +17,7 @@ struct PortablePathTests {
             storage.destroy()
             bytes.deallocate()
         }
-        return body(storage)
+        return try body(storage)
     }
 
     private func elementCount(_ storage: ORBPath.Storage) -> Int {
@@ -27,6 +27,82 @@ struct PortablePathTests {
             return true
         }
         return count
+    }
+
+    private func beginBoolean(_ storage: ORBPath.Storage, _ operation: UInt8, evenOdd: Bool = false) {
+        [operation, evenOdd ? 1 : 0].withUnsafeBufferPointer { flags in
+            storage.append(element: .boolean, points: nil, userInfo: flags.baseAddress)
+        }
+    }
+
+    @Test(arguments: UInt8(1)...4)
+    func booleanAreas(operation: UInt8) throws {
+        try withStorage { storage in
+            beginBoolean(storage, operation)
+            storage.append(element: .rect, points: [0, 0, 10, 10], userInfo: nil)
+            storage.append(element: .booleanSeparator, points: nil, userInfo: nil)
+            storage.append(element: .rect, points: [5, 0, 10, 10], userInfo: nil)
+            storage.append(element: .end, points: nil, userInfo: nil)
+            let path = try #require(storage.cgPath)
+            #expect(path.contains(CGPoint(x: 2, y: 5)) == (operation != 1))
+            #expect(path.contains(CGPoint(x: 7, y: 5)) == (operation <= 2))
+            #expect(path.contains(CGPoint(x: 12, y: 5)) == (operation == 2 || operation == 4))
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func booleanNormalization(evenOdd: Bool) throws {
+        try withStorage { storage in
+            beginBoolean(storage, 0, evenOdd: evenOdd)
+            storage.append(element: .rect, points: [0, 0, 10, 10], userInfo: nil)
+            storage.append(element: .rect, points: [2, 2, 6, 6], userInfo: nil)
+            storage.append(element: .end, points: nil, userInfo: nil)
+            let path = try #require(storage.cgPath)
+            #expect(path.contains(CGPoint(x: 1, y: 1)))
+            #expect(path.contains(CGPoint(x: 5, y: 5)) == !evenOdd)
+        }
+    }
+
+    @Test(arguments: [UInt8(5), 6])
+    func booleanLines(operation: UInt8) throws {
+        try withStorage { storage in
+            beginBoolean(storage, operation)
+            storage.append(element: .moveToPoint, points: [0, 5], userInfo: nil)
+            storage.append(element: .addLineToPoint, points: [10, 5], userInfo: nil)
+            storage.append(element: .booleanSeparator, points: nil, userInfo: nil)
+            storage.append(element: .rect, points: [5, 0, 10, 10], userInfo: nil)
+            storage.append(element: .end, points: nil, userInfo: nil)
+            let path = try #require(storage.cgPath)
+            let bounds = path.boundingBoxOfPath
+            #expect(abs(bounds.minX - (operation == 5 ? 5 : 0)) < 1e-6)
+            #expect(abs(bounds.width - 5) < 1e-6)
+            #expect(bounds.minY == 5 && bounds.height == 0)
+        }
+    }
+
+    @Test(arguments: UInt8(1)...6)
+    func booleanEmptySecondOperand(operation: UInt8) throws {
+        try withStorage { storage in
+            beginBoolean(storage, operation)
+            storage.append(element: .rect, points: [0, 0, 10, 10], userInfo: nil)
+            storage.append(element: .booleanSeparator, points: nil, userInfo: nil)
+            storage.append(element: .end, points: nil, userInfo: nil)
+            let path = try #require(storage.cgPath)
+            #expect(path.isEmpty == (operation == 1 || operation >= 5))
+        }
+    }
+
+    @Test
+    func nestedBooleanEndsOperand() {
+        withStorage { storage in
+            beginBoolean(storage, 1)
+            beginBoolean(storage, 0)
+            storage.append(element: .rect, points: [0, 0, 10, 10], userInfo: nil)
+            storage.append(element: .end, points: nil, userInfo: nil)
+            storage.append(element: .rect, points: [5, 5, 10, 10], userInfo: nil)
+            storage.append(element: .end, points: nil, userInfo: nil)
+            #expect(storage.boundingRect == CGRect(x: 5, y: 5, width: 5, height: 5))
+        }
     }
 
     @Test

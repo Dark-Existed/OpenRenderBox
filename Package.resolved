@@ -1,5 +1,5 @@
 {
-  "originHash" : "22645b5e9556d333d3244c9b954e21c3666f9bcfafdcbdd8987a6ec37fb5fd52",
+  "originHash" : "98c420a0b6d5e41ff50f8db78a2aa03cdd35acfb5b1f1b50ec7b8fbd9c8e177e",
   "pins" : [
     {
       "identity" : "darwinprivateframeworks",
@@ -13,10 +13,10 @@
     {
       "identity" : "opencoregraphics",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/OpenSwiftUIProject/OpenCoreGraphics",
+      "location" : "https://github.com/Dark-Existed/OpenCoreGraphics.git",
       "state" : {
-        "branch" : "main",
-        "revision" : "9b8c54924671a9af28ea3bebe8fa74bcc394c27b"
+        "branch" : "feat/cgpath-boolean-operations",
+        "revision" : "71275e74534692430cb6e5d0f9f77fe1e0f3f1cb"
       }
     },
     {

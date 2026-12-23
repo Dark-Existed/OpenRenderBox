@@ -55,8 +55,12 @@ func _orbRecords(_ path: CGPath) -> [_ORBPathRecord] {
 }
 
 func _orbMakeCGPath(_ records: [_ORBPathRecord]) -> CGPath {
+    _orbPrimitivePath(_orbExpandedRecords(records))
+}
+
+private func _orbPrimitivePath(_ records: [_ORBPathRecord]) -> CGPath {
     let path = CGMutablePath()
-    for record in _orbExpandedRecords(records) {
+    for record in records {
         switch record.element {
         case .moveToPoint: path.move(to: _orbPoint(record.values, 0))
         case .addLineToPoint: path.addLine(to: _orbPoint(record.values, 0))
@@ -197,19 +201,76 @@ func _orbClampRadii(_ input: [CGFloat], width: CGFloat, height: CGFloat) -> [CGF
     return radii
 }
 
+private struct _ORBExpansionFrame {
+    let header: _ORBPathRecord
+    let parent: [_ORBPathRecord]
+    var accumulated: CGPath?
+
+    var operation: UInt8 { header.boolean?.first ?? 0 }
+    var rule: CGPathFillRule { ((header.boolean?[1] ?? 0) & 1) == 0 ? .winding : .evenOdd }
+
+    mutating func endOperand(_ records: inout [_ORBPathRecord]) {
+        // Normalization consumes all contours together at the end of the frame.
+        guard header.element == .boolean, operation != 0 else { return }
+        let path = _orbPrimitivePath(records)
+        guard let lhs = accumulated else {
+            if !path.isEmpty {
+                accumulated = path
+                records.removeAll(keepingCapacity: true)
+            }
+            return
+        }
+        // Match PathMapper::end_boolean, including its empty operand behavior.
+        switch operation {
+        case 1: accumulated = path.isEmpty ? nil : lhs.intersection(path, using: rule)
+        case 2: accumulated = path.isEmpty ? lhs : lhs.union(path, using: rule)
+        case 3: accumulated = path.isEmpty ? lhs : lhs.subtracting(path, using: rule)
+        case 4: accumulated = path.isEmpty ? lhs : lhs.symmetricDifference(path, using: rule)
+        case 5: accumulated = path.isEmpty ? nil : lhs.lineIntersection(path, using: rule)
+        case 6: accumulated = path.isEmpty ? nil : lhs.lineSubtracting(path, using: rule)
+        default: break
+        }
+    }
+}
+
 func _orbExpandedRecords(_ records: [_ORBPathRecord]) -> [_ORBPathRecord] {
     var result: [_ORBPathRecord] = []
-    var frames: [(_ORBPathRecord, [_ORBPathRecord])] = []
+    var frames: [_ORBExpansionFrame] = []
+
+    func endOperand() {
+        guard !frames.isEmpty else { return }
+        frames[frames.count - 1].endOperand(&result)
+    }
+
+    func pop() {
+        guard var frame = frames.popLast() else { return }
+        if frame.header.element == .boolean {
+            frame.endOperand(&result)
+            let path = frame.operation == 0
+                ? _orbPrimitivePath(result).normalized(using: frame.rule)
+                : frame.accumulated
+            result = frame.parent
+            if let path {
+                result += _orbRecords(path)
+                endOperand()
+            }
+        } else {
+            result = frame.parent + _orbFinishFrame(frame.header, result)
+            if frame.header.element == .stroked { endOperand() }
+        }
+    }
+
     for record in records {
         switch record.element {
-        case .transformed, .trimmed, .stroked:
-            frames.append((record, result))
+        case .transformed, .trimmed, .stroked, .boolean:
+            frames.append(.init(header: record, parent: result))
             result = []
             continue
+        case .booleanSeparator:
+            endOperand()
+            continue
         case .end:
-            if let (header, parent) = frames.popLast() {
-                result = parent + _orbFinishFrame(header, result)
-            }
+            pop()
             continue
         default: break
         }
@@ -264,9 +325,7 @@ func _orbExpandedRecords(_ records: [_ORBPathRecord]) -> [_ORBPathRecord] {
         }
         result.append(contentsOf: expanded)
     }
-    while let (header, parent) = frames.popLast() {
-        result = parent + _orbFinishFrame(header, result)
-    }
+    while !frames.isEmpty { pop() }
     return result
 }
 
